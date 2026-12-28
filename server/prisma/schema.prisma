@@ -1,0 +1,93 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Default: SQLite for zero-config local execution.
+// For PostgreSQL in production, change provider to "postgresql" and set DATABASE_URL accordingly.
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String       @id @default(cuid())
+  name          String
+  email         String       @unique
+  passwordHash  String
+  role          String       @default("USER") // "USER" | "ADMIN"
+  ecoPoints     Int          @default(0)
+  defaultMode   String       @default("metro")
+  monthlyGoalKg Float        @default(50.0)
+  department    String       @default("Commuter")
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  trips         Trip[]
+  redemptions   Redemption[]
+
+  @@index([email])
+  @@index([ecoPoints])
+}
+
+model EmissionFactor {
+  id           String   @id @default(cuid())
+  mode         String   @unique // car | bike | bus | metro | ev | cycle | walk
+  kgPerKm      Float
+  costPerKmInr Float    @default(0)
+  label        String
+  description  String   @default("")
+  color        String   @default("#059669")
+  updatedAt    DateTime @updatedAt
+}
+
+model Trip {
+  id              String   @id @default(cuid())
+  userId          String
+  origin          String
+  destination     String
+  distanceKm      Float
+  mode            String
+  co2EmittedKg    Float
+  co2SavedKg      Float
+  costEstimateInr Float    @default(0)
+  ecoPointsEarned Int
+  tripDate        DateTime
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, tripDate])
+  @@index([mode])
+}
+
+model Reward {
+  id          String       @id @default(cuid())
+  title       String
+  description String
+  category    String       // canteen | ev | transit | retail | impact
+  pointsCost  Int
+  partnerName String
+  codePrefix  String
+  stock       Int          @default(50)
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+
+  redemptions Redemption[]
+}
+
+model Redemption {
+  id          String   @id @default(cuid())
+  userId      String
+  rewardId    String
+  pointsSpent Int
+  voucherCode String   @unique
+  status      String   @default("active") // active | used
+  redeemedAt  DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reward      Reward   @relation(fields: [rewardId], references: [id])
+
+  @@index([userId])
+}
