@@ -75,3 +75,20 @@ export const adminApi = {
       body: JSON.stringify(payload),
     }),
 };
+
+export const routingApi = {
+  geocode: (q, params = {}) => {
+    const qs = new URLSearchParams({ q: String(q) });
+    Object.entries(params).forEach(([key, val]) => {
+      if (val !== undefined && val !== null && val !== '') {
+        qs.set(key, String(val));
+      }
+    });
+    return apiRequest(`/routing/geocode?${qs.toString()}`);
+  },
+  directions: (payload) =>
+    apiRequest('/routing/directions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};

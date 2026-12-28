@@ -1,18 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowRightLeft,
   Calendar,
   CheckCircle2,
+  Clock,
   Leaf,
+  Loader2,
   MapPin,
   Navigation,
+  RefreshCw,
+  Route,
   Sparkles,
 } from 'lucide-react';
-import { factorApi, tripApi } from '../api/services';
+import { factorApi, routingApi, tripApi } from '../api/services';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import ModeIcon from '../components/ModeIcon';
+import LocationAutocomplete from '../components/LocationAutocomplete';
 import {
   COIMBATORE_LOCATIONS,
   formatInr,
@@ -40,10 +46,63 @@ export default function TripLoggerPage() {
     tripDate: todayInputValue(),
     notes: '',
   });
+  const [originCoords, setOriginCoords] = useState(null);
+  const [destinationCoords, setDestinationCoords] = useState(null);
+  const [routeInfo, setRouteInfo] = useState(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState('');
+
   const [comparisons, setComparisons] = useState([]);
   const [comparing, setComparing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  // Fetch real route distance & duration via OpenRouteService backend proxy
+  const fetchRouteDirections = useCallback(
+    async (orig, dest, mode) => {
+      if (!orig || !dest) return;
+      setRouteLoading(true);
+      setRouteError('');
+      try {
+        const res = await routingApi.directions({
+          origin: { lat: orig.lat, lon: orig.lon },
+          destination: { lat: dest.lat, lon: dest.lon },
+          mode,
+        });
+        const route = res.data?.route;
+        if (route) {
+          setRouteInfo(route);
+          setForm((prev) => ({
+            ...prev,
+            distanceKm: String(route.distanceKm),
+          }));
+        }
+      } catch (err) {
+        setRouteInfo(null);
+        setRouteError(
+          err.message || 'Could not calculate route. You can enter distance manually.'
+        );
+      } finally {
+        setRouteLoading(false);
+      }
+    },
+    []
+  );
+
+  // Recalculate ORS route whenever pinned coordinates or routing profile family change
+  const routingProfileKey =
+    form.mode === 'cycle'
+      ? 'cycling-regular'
+      : form.mode === 'walk'
+      ? 'foot-walking'
+      : 'driving-car';
+
+  useEffect(() => {
+    if (originCoords && destinationCoords) {
+      fetchRouteDirections(originCoords, destinationCoords, form.mode);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [originCoords, destinationCoords, routingProfileKey, fetchRouteDirections]);
 
   // Debounced real-time server-side route comparison
   useEffect(() => {
@@ -69,6 +128,10 @@ export default function TripLoggerPage() {
   }, [form.distanceKm]);
 
   const applyQuickRoute = (route) => {
+    setOriginCoords(null);
+    setDestinationCoords(null);
+    setRouteInfo(null);
+    setRouteError('');
     setForm((prev) => ({
       ...prev,
       origin: route.origin,
@@ -78,6 +141,9 @@ export default function TripLoggerPage() {
   };
 
   const swapLocations = () => {
+    setOriginCoords(destinationCoords);
+    setDestinationCoords(originCoords);
+    setRouteError('');
     setForm((prev) => ({
       ...prev,
       origin: prev.destination,
@@ -176,19 +242,32 @@ export default function TripLoggerPage() {
               <label className="label-text" htmlFor="trip-origin">
                 From Location
               </label>
-              <div className="relative">
-                <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-600" />
-                <input
-                  id="trip-origin"
-                  list="coimbatore-places"
-                  type="text"
-                  value={form.origin}
-                  onChange={(e) => setForm({ ...form, origin: e.target.value })}
-                  placeholder="e.g., Gandhipuram"
-                  className="input-field pl-10"
-                  required
-                />
-              </div>
+              <LocationAutocomplete
+                id="trip-origin"
+                value={form.origin}
+                selectedCoords={originCoords}
+                onChangeText={(text) => {
+                  setForm((prev) => ({ ...prev, origin: text }));
+                  setOriginCoords(null);
+                  setRouteInfo(null);
+                  setRouteError('');
+                }}
+                onSelectLocation={(loc) => {
+                  setForm((prev) => ({ ...prev, origin: loc.label }));
+                  setOriginCoords({ lat: loc.lat, lon: loc.lon });
+                }}
+                onClear={() => {
+                  setForm((prev) => ({ ...prev, origin: '' }));
+                  setOriginCoords(null);
+                  setRouteInfo(null);
+                  setRouteError('');
+                }}
+                placeholder="Search origin (e.g., Gandhipuram)"
+                icon={MapPin}
+                iconClassName="text-emerald-600"
+                fallbackSuggestions={COIMBATORE_LOCATIONS}
+                required
+              />
             </div>
 
             <div className="flex justify-center">
@@ -206,26 +285,90 @@ export default function TripLoggerPage() {
               <label className="label-text" htmlFor="trip-destination">
                 To Location
               </label>
-              <div className="relative">
-                <Navigation className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                <input
-                  id="trip-destination"
-                  list="coimbatore-places"
-                  type="text"
-                  value={form.destination}
-                  onChange={(e) => setForm({ ...form, destination: e.target.value })}
-                  placeholder="e.g., Kuniamuthur"
-                  className="input-field pl-10"
-                  required
-                />
-              </div>
+              <LocationAutocomplete
+                id="trip-destination"
+                value={form.destination}
+                selectedCoords={destinationCoords}
+                onChangeText={(text) => {
+                  setForm((prev) => ({ ...prev, destination: text }));
+                  setDestinationCoords(null);
+                  setRouteInfo(null);
+                  setRouteError('');
+                }}
+                onSelectLocation={(loc) => {
+                  setForm((prev) => ({ ...prev, destination: loc.label }));
+                  setDestinationCoords({ lat: loc.lat, lon: loc.lon });
+                }}
+                onClear={() => {
+                  setForm((prev) => ({ ...prev, destination: '' }));
+                  setDestinationCoords(null);
+                  setRouteInfo(null);
+                  setRouteError('');
+                }}
+                placeholder="Search destination (e.g., Kuniamuthur)"
+                icon={Navigation}
+                iconClassName="text-slate-500"
+                fallbackSuggestions={COIMBATORE_LOCATIONS}
+                required
+              />
             </div>
 
-            <datalist id="coimbatore-places">
-              {COIMBATORE_LOCATIONS.map((place) => (
-                <option key={place} value={place} />
-              ))}
-            </datalist>
+            {/* Live ORS Route Distance & Duration Status */}
+            {routeLoading && (
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
+                Calculating live route distance & duration...
+              </div>
+            )}
+
+            {!routeLoading && routeError && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div className="flex-1">
+                  <p className="font-medium">{routeError}</p>
+                  {originCoords && destinationCoords && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        fetchRouteDirections(originCoords, destinationCoords, form.mode)
+                      }
+                      className="mt-1 inline-flex items-center gap-1 font-semibold text-amber-900 underline"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Retry routing
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!routeLoading && !routeError && routeInfo && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-slate-900 tabular-nums">
+                    <Route className="h-3.5 w-3.5 text-emerald-600" />
+                    {routeInfo.distanceKm.toFixed(2)} km
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 tabular-nums">
+                    <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                    {routeInfo.durationText}
+                  </span>
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+                    {routeInfo.profile.replace('-', ' ')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    fetchRouteDirections(originCoords, destinationCoords, form.mode)
+                  }
+                  title="Recalculate route"
+                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -236,11 +379,14 @@ export default function TripLoggerPage() {
               <input
                 id="trip-distance"
                 type="number"
-                step="0.1"
+                step="0.01"
                 min="0.1"
                 max="2000"
                 value={form.distanceKm}
-                onChange={(e) => setForm({ ...form, distanceKm: e.target.value })}
+                onChange={(e) => {
+                  setForm({ ...form, distanceKm: e.target.value });
+                  if (routeInfo) setRouteInfo(null);
+                }}
                 className="input-field tabular-nums"
                 required
               />

@@ -6,6 +6,7 @@ const emissionFactorRoutes = require('./emissionFactorRoutes');
 const rewardRoutes = require('./rewardRoutes');
 const adminRoutes = require('./adminRoutes');
 const userRoutes = require('./userRoutes');
+const routingRoutes = require('./routingRoutes');
 
 const router = express.Router();
 
@@ -25,5 +26,6 @@ router.use('/emission-factors', emissionFactorRoutes);
 router.use('/rewards', rewardRoutes);
 router.use('/admin', adminRoutes);
 router.use('/users', userRoutes);
+router.use('/routing', routingRoutes);
 
 module.exports = router;
